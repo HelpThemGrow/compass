@@ -279,6 +279,9 @@ export function GenerateTab({ active }: { active: boolean }) {
         }
       );
       show(doc);
+      // The draft is done: clear the box (and, via the effect above, the saved
+      // copy) so the next visit starts empty. A failed or cancelled run keeps it.
+      setDescription("");
       loadHistory();
     } catch (err) {
       if (isAbort(err)) toast.message("Cancelled. A draft already in progress may still appear under Recent drafts.");

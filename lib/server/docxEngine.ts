@@ -21,6 +21,8 @@ import JSZip from "jszip";
 import { DOMParser, XMLSerializer } from "@xmldom/xmldom";
 
 const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+/** Colour (hex, no #) of ordinary body text in generated documents. */
+const BODY_TEXT_COLOR = "1F497D";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type XmlDoc = any;
@@ -783,8 +785,70 @@ export class TemplateDoc {
     return true;
   }
 
+  // -- body text styling -------------------------------------------------
+  /**
+   * Final pass: ordinary body text (paragraphs in the Normal / list styles,
+   * including table body cells) is set to BODY_TEXT_COLOR and un-bolded, so
+   * generated text reads the same wherever it landed. Left untouched: titles,
+   * headings, the table of contents, shaded table cells (column headers and
+   * row labels, which are bold by design) and any table with a "Signature"
+   * column, which a person fills in by hand.
+   */
+  private applyBodyTextStyle(): void {
+    const SKIP_STYLE = /^(title|subtitle|heading|toc|header|footer|caption)/i;
+    const isShaded = (cell: XmlEl): boolean => {
+      const tcPr = first(cell, "tcPr");
+      const shd = tcPr ? first(tcPr, "shd") : null;
+      const fill = shd ? (attr(shd, "fill") ?? "").toLowerCase() : "";
+      return !!fill && fill !== "auto" && fill !== "ffffff";
+    };
+    const inSkippedTableCell = (p: XmlEl): boolean => {
+      for (let n = p.parentNode; n; n = n.parentNode) {
+        if (!isEl(n)) continue;
+        if (n.localName === "tc" && isShaded(n)) return true;
+        if (n.localName === "tbl" && /signature/i.test(elText(n))) return true;
+      }
+      return false;
+    };
+
+    for (const p of this.allParagraphs()) {
+      const style = styleVal(p);
+      if (style && SKIP_STYLE.test(style)) continue;
+      if (inSkippedTableCell(p)) continue;
+      const runs = iterRuns(p);
+      // Heading-sized text set by hand rather than by a heading style (e.g. the
+      // "Table of Contents" caption) is a heading too.
+      const isLarge = runs.some((r) => {
+        const sz = first(r, "rPr") ? first(first(r, "rPr"), "sz") : null;
+        return !!sz && parseInt(attr(sz, "val") ?? "0", 10) >= 28;
+      });
+      if (isLarge) continue;
+      for (const run of runs) this.styleBodyRun(run);
+    }
+  }
+
+  private styleBodyRun(run: XmlEl): void {
+    let rPr = first(run, "rPr");
+    if (!rPr) {
+      rPr = this.doc.createElementNS(W_NS, "w:rPr");
+      run.insertBefore(rPr, run.firstChild);
+    }
+    for (const tag of ["b", "bCs", "color"]) {
+      const el = first(rPr, tag);
+      if (el) rPr.removeChild(el);
+    }
+    const color = this.doc.createElementNS(W_NS, "w:color");
+    color.setAttribute("w:val", BODY_TEXT_COLOR);
+    // rPr children have a fixed schema order; colour sits before these.
+    const AFTER_COLOR = ["spacing", "w", "kern", "position", "sz", "szCs", "highlight", "u", "effect", "bdr", "shd", "fitText", "vertAlign", "rtl", "cs", "em", "lang", "eastAsianLayout", "specVanish", "oMath"];
+    const before = children(rPr).find((c) => AFTER_COLOR.includes(c.localName));
+    if (before) rPr.insertBefore(color, before);
+    else rPr.appendChild(color);
+  }
+
   // -- output --------------------------------------------------------
   async save(): Promise<Buffer> {
+    this.applyBodyTextStyle();
     const xml = new XMLSerializer().serializeToString(this.doc);
     this.zip.file("word/document.xml", xml);
     return this.zip.generateAsync({ type: "nodebuffer" });
