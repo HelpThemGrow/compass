@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import * as ingest from "@/lib/ingest";
-import { AuthError, audit, requireUser } from "@/lib/auth";
+import * as ingest from "@/lib/server/ingest";
+import { AuthError, audit, requireUser } from "@/lib/server/auth";
 
 /** Re-embeds every document from scratch, in the background. */
 export async function POST(req: Request) {

@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import fs from "node:fs";
-import { settings } from "@/lib/config";
-import { extract } from "@/lib/extract";
-import * as rubric from "@/lib/rubric";
-import * as evaluator from "@/lib/evaluate";
-import * as llm from "@/lib/llm";
-import * as sensitive from "@/lib/sensitive";
-import { audit, sessionUser } from "@/lib/auth";
-import { saveUpload, ApiError } from "@/lib/uploads";
+import { settings } from "@/lib/server/config";
+import { extract } from "@/lib/server/extract";
+import * as rubric from "@/lib/server/rubric";
+import * as evaluator from "@/lib/server/evaluate";
+import * as llm from "@/lib/server/llm";
+import * as sensitive from "@/lib/server/sensitive";
+import { audit, sessionUser } from "@/lib/server/auth";
+import { saveUpload, ApiError } from "@/lib/server/uploads";
+import { ndjsonResponse } from "@/lib/server/stream";
 
 export const maxDuration = 300;
 
@@ -48,14 +49,24 @@ export async function POST(req: Request) {
       return NextResponse.json({ detail: (exc as Error).message }, { status: 400 });
     }
 
+    const options = {
+      filename: file.name || "upload",
+      evidencePerCriterion: Math.max(1, Math.min(6, evidencePerCriterion)),
+      skipLlm,
+      rubricSuggestions: suggestions,
+      autoSelected: rubricId === "" || rubricId === "auto",
+    };
+
+    // ?stream=1: progress events while the review runs, then the result (same body as below).
+    if (new URL(req.url).searchParams.get("stream") === "1") {
+      return ndjsonResponse(
+        (progress) => evaluator.evaluate(doc, selected, { ...options, onProgress: progress }),
+        (exc) => String((exc as Error)?.message ?? exc)
+      );
+    }
+
     try {
-      const result = await evaluator.evaluate(doc, selected, {
-        filename: file.name || "upload",
-        evidencePerCriterion: Math.max(1, Math.min(6, evidencePerCriterion)),
-        skipLlm,
-        rubricSuggestions: suggestions,
-        autoSelected: rubricId === "" || rubricId === "auto",
-      });
+      const result = await evaluator.evaluate(doc, selected, options);
       return NextResponse.json(result);
     } catch (exc) {
       if (exc instanceof llm.BudgetExhausted) return NextResponse.json({ detail: exc.message }, { status: 429 });

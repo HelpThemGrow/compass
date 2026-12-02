@@ -42,7 +42,7 @@ verbatim quote or explicitly marked as having no evidence
 
 Hybrid retrieval (dense + BM25, fused by Reciprocal Rank Fusion) over the
 knowledge base, with a prompt that refuses to answer from general knowledge
-(`lib/qa.ts`, `lib/store.ts`).
+(`lib/server/qa.ts`, `lib/server/store.ts`).
 
 Retrieved passages vote for the documents they belong to, and the top
 documents are given to the model **whole** — every section, with headings —
@@ -59,9 +59,9 @@ safely in the chat and streamed as the model writes them.
 
 The inverse of verification: describe a project in a few sentences and get a
 first draft of a Project Charter, Project Proposal, or Concept Note, written
-section by section against the same framework (`lib/generation.ts`). Project
+section by section against the same framework (`lib/server/generation.ts`). Project
 Charter and Project Proposal fill the organisation's real `.docx` templates
-directly via a hand-rolled OOXML engine (`lib/docxEngine.ts`); Concept Note
+directly via a hand-rolled OOXML engine (`lib/server/docxEngine.ts`); Concept Note
 renders to a generic `.docx` built from scratch.
 
 ---
@@ -191,15 +191,15 @@ status.
 Two directories hold everything organisation-specific — neither requires
 code changes.
 
-### `frameworks/` — the source documents
+### `content/frameworks/` — the source documents
 
 Drop in policies, design standards, SOPs and blank templates
 (`.pdf`, `.docx`, `.md`, `.txt`, `.xlsx`, `.csv`; sub-folders fine). This is
 what Q&A answers from and what rubric criteria cite.
 
-### `rubrics/*.yaml` — the scoreable framework
+### `content/rubrics/*.yaml` — the scoreable framework
 
-Each file is one document type — see `rubrics/project_proposal.yaml`,
+Each file is one document type — see `content/rubrics/project_proposal.yaml`,
 `project_renewal.yaml`, `concept_note.yaml` for the shape: `sections`
 (structural), `checks` (deterministic), `dimensions` → `criteria` (scored,
 with weights, anchors and `framework_refs`). Rubrics reload on save; add a
@@ -207,8 +207,8 @@ new file and it appears in the dropdown.
 
 ### Adding a generated document type with its own template
 
-Drop the `.docx` in `doc_templates/`, write a `generation/<type>.yaml`
-describing its sections and tables (see `generation/project_charter.yaml`
+Drop the `.docx` in `content/doc_templates/`, write a `content/generation/<type>.yaml`
+describing its sections and tables (see `content/generation/project_charter.yaml`
 for the full shape), and it appears in the document-type list automatically.
 
 ---
@@ -266,10 +266,10 @@ not a private endpoint.
 
 ### Sensitive-data check
 
-As a safety net, `lib/sensitive.ts` screens text **on this server, before
+As a safety net, `lib/server/sensitive.ts` screens text **on this server, before
 anything is sent to NVIDIA** — plain pattern checks, so the check itself
 sends nothing anywhere. It runs on knowledge base uploads (and on files
-copied straight into `frameworks/`, which are left out of the index),
+copied straight into `content/frameworks/`, which are left out of the index),
 Verify uploads, Ask questions (including earlier turns of the
 conversation), and Generate descriptions.
 
@@ -290,7 +290,7 @@ found and to remove or anonymise it.
 name on its own, a photograph, a table inside a PDF (PDF text loses its
 column layout — records tables are recognised in Word, Excel, CSV,
 Markdown and tab-separated text), or data it has no pattern for. Staff remain responsible for following the rules
-above. If the rules change, bump `SCREEN_VERSION` in `lib/sensitive.ts` so
+above. If the rules change, bump `SCREEN_VERSION` in `lib/server/sensitive.ts` so
 knowledge base files indexed earlier are screened again.
 
 `.env.local` is gitignored. It holds your API key and session secret — do
@@ -301,36 +301,46 @@ not commit it.
 ## Project layout
 
 ```
-app/
-  layout.tsx, page.tsx, globals.css   the single-page UI shell
-  api/                                Route Handlers - one per Python main.py endpoint
+app/                         routes only
+  layout.tsx, page.tsx       root layout (providers) and the single-page entry
+  login/                     sign-in page
+  api/                       Route Handlers - one per endpoint
+  globals.css                design tokens (light/dark) and base styles
+components/
+  ui/                        shadcn-style primitives (button, card, table, ...)
+  common/                    shared presentational pieces (PageHeader, StatCard, StatusBadge, ...)
+  providers/                 theme provider and app context
+  shell/                     sidebar, topbar, command palette, nav config, app shell
+  tabs/                      one component per page: verify, generate, ask, library, rubrics, history, system
 lib/
-  config.ts          settings, all env-overridable
-  llm.ts             NVIDIA client: rate limiting, credit ledger
-  embeddings.ts       pluggable embedders (local ONNX / NVIDIA / hash) + reranker
-  extract.ts          pdf, docx, xlsx, csv, md, txt -> text + heading outline
-  chunking.ts         structure-aware chunking with overlap
-  store.ts            vector store + BM25, fused by RRF
-  ingest.ts           framework library indexing
-  rubric.ts           rubric model, YAML loader, auto-detection
-  deterministic.ts    layer 0 - checks that need no model
-  evaluate.ts         layer 1 - inverted retrieval + rubric judging
-  qa.ts               layer 2 - grounded framework Q&A
-  generation.ts       layer 3 - draft a document from a description
-  docxEngine.ts        generic corporate-.docx-template filler
-  report.ts           Markdown review memo
-  uploads.ts           shared upload helpers
-  auth.ts              accounts, password checks, signed session cookies, audit log
-  sensitive.ts         local sensitive-data screening (Aadhaar, cards, credentials, records tables)
-middleware.ts          sign-in required for every page and API; same-site check on changes
-scripts/users.mjs      account management CLI (npm run users)
-public/app.js          UI logic (fetch calls against the Route Handlers above)
-frameworks/            the framework corpus (replace with yours)
-rubrics/                the scoreable framework, as YAML
-generation/             generation guides for document types with a bespoke .docx template
-doc_templates/          the actual corporate .docx templates generation renders into
-samples/                test documents of varying quality
-data/                   generated: index, reports, generated drafts, credit ledger (gitignored)
+  client/                    browser-side: api() helper + types, markdown renderer
+  server/                    server-only logic
+    config.ts                settings, all env-overridable
+    auth.ts                  accounts, password checks, signed session cookies, audit log
+    llm.ts                   NVIDIA client: rate limiting, credit ledger
+    embeddings.ts            pluggable embedders (local ONNX / NVIDIA / hash) + reranker
+    extract.ts               pdf, docx, xlsx, csv, md, txt -> text + heading outline
+    chunking.ts, store.ts    structure-aware chunking; vector store + BM25 fused by RRF
+    ingest.ts                framework library indexing
+    rubric.ts                rubric model, YAML loader, auto-detection
+    deterministic.ts         layer 0 - checks that need no model
+    evaluate.ts              layer 1 - inverted retrieval + rubric judging
+    qa.ts                    layer 2 - grounded framework Q&A
+    generation.ts            layer 3 - draft a document from a description
+    docxEngine.ts            generic corporate-.docx-template filler
+    report.ts                Markdown review memo
+    uploads.ts, sensitive.ts shared upload helpers; local sensitive-data screening
+  utils.ts                   cn() class helper
+content/                     everything programme staff edit
+  frameworks/                the framework corpus (replace with yours)
+  rubrics/                   the scoreable framework, as YAML
+  generation/                generation guides for document types with a bespoke .docx template
+  doc_templates/             the corporate .docx templates generation renders into
+  samples/                   test documents of varying quality
+data/                        generated: index, reports, drafts, credit ledger, users (gitignored)
+scripts/users.mjs            account management CLI (npm run users)
+middleware.ts                sign-in required for every page and API; same-site check on changes
+public/                      static assets (logo)
 ```
 
 ---

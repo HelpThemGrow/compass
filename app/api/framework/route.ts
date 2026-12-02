@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import * as ingest from "@/lib/ingest";
+import * as ingest from "@/lib/server/ingest";
 
 export async function GET() {
   // Files added or removed outside the app (e.g. copied into frameworks/) are

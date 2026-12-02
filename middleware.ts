@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { sessionUser } from "@/lib/auth";
+import { sessionUser } from "@/lib/server/auth";
 
 // Every page and API route requires a signed-in user, except the sign-in
 // page itself and the two assets it shows. Editor-only routes additionally

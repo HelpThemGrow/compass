@@ -1,8 +1,16 @@
 import { NextResponse } from "next/server";
-import * as generation from "@/lib/generation";
-import * as llm from "@/lib/llm";
-import * as sensitive from "@/lib/sensitive";
-import { audit, sessionUser } from "@/lib/auth";
+import * as generation from "@/lib/server/generation";
+import * as llm from "@/lib/server/llm";
+import * as sensitive from "@/lib/server/sensitive";
+import { audit, sessionUser } from "@/lib/server/auth";
+import { ndjsonResponse } from "@/lib/server/stream";
+
+function failureMessage(exc: unknown): string {
+  if (exc instanceof generation.GenerationError || exc instanceof llm.BudgetExhausted || exc instanceof llm.LLMUnavailable || exc instanceof llm.AccessDenied) {
+    return exc.message;
+  }
+  return String((exc as Error)?.message ?? exc);
+}
 
 export const maxDuration = 300;
 
@@ -16,6 +24,11 @@ export async function POST(req: Request) {
   if (findings.length) {
     audit(sessionUser(req.headers.get("cookie"))?.email ?? null, "sensitive_blocked", { where: "generate", found: findings.map((f) => f.kind) });
     return NextResponse.json({ detail: sensitive.blockedMessage("The description", findings) }, { status: 400 });
+  }
+
+  // ?stream=1: progress events while the draft is written, then the result (same body as below).
+  if (new URL(req.url).searchParams.get("stream") === "1") {
+    return ndjsonResponse((progress) => generation.generate(docType, description, progress), failureMessage);
   }
 
   try {

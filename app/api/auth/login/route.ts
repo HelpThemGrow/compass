@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { AuthError, clientIp, createSessionToken, hasAccounts, isHttps, login, sessionCookie } from "@/lib/auth";
+import { AuthError, clientIp, createSessionToken, hasAccounts, isHttps, login, sessionCookie } from "@/lib/server/auth";
 
 export async function POST(req: Request) {
   const payload = await req.json().catch(() => ({}));

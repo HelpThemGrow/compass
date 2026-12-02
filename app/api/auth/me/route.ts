@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { AuthError, requireUser } from "@/lib/auth";
+import { AuthError, requireUser } from "@/lib/server/auth";
 
 export async function GET(req: Request) {
   try {

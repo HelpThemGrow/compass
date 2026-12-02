@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { audit, clearedSessionCookie, isHttps, sessionUser } from "@/lib/auth";
+import { audit, clearedSessionCookie, isHttps, sessionUser } from "@/lib/server/auth";
 
 export async function POST(req: Request) {
   const user = sessionUser(req.headers.get("cookie"));

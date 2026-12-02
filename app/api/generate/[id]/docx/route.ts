@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import fs from "node:fs";
-import * as generation from "@/lib/generation";
+import * as generation from "@/lib/server/generation";
 
 const VALID = /^[0-9a-f]{1,32}$/;
 

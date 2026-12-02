@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import * as evaluator from "@/lib/evaluate";
+import * as evaluator from "@/lib/server/evaluate";
 
 const VALID = /^[0-9a-f]{1,32}$/;
 
