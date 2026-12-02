@@ -5,6 +5,8 @@
 # columns and section structure. Sourced from the real
 # D:\PM360\Project_Charter_Template.docx (2026-09-10), replacing the previous
 # guide built for an earlier, differently-structured charter template.
+# Re-aligned 2026-12-02 to the revised template: In Scope and Constraints are
+# now labelled-field blocks, and the Change Management section was removed.
 #
 # This template mixes three physically different placeholder styles for
 # narrative content, which is why blocks below use three different `kind`
@@ -49,8 +51,8 @@ batches:
     title: Governance, timeline and budget
     blocks: [governance_narrative, governance_table, timeline, budget]
   - id: risk_and_process
-    title: Risk, communication and change control
-    blocks: [risks, communication_plan, change_management, project_closure]
+    title: Risk, communication and closure
+    blocks: [risks, communication_plan, project_closure]
 
 sections:
   - id: cover
@@ -96,12 +98,17 @@ sections:
 
   - id: in_scope
     heading: In Scope
-    kind: bullets
-    count: [3, 6]
-    heading_level: 2
+    kind: fields
+    fields: [Geographies, "Target Groups", "Components / Workstreams", "Delivery Model", "Measurement & Verification", Reporting]
     guidance: >-
-      States/districts/schools/centres included, programmes and activities
-      included, and the user groups covered.
+      Geographies: states, districts, blocks or institutions included.
+      Target Groups: beneficiary groups, age bands and approximate numbers.
+      Components / Workstreams: each funded component with key quantities.
+      Delivery Model: direct implementation, partners, vendors or
+      government systems. Measurement & Verification: baseline, midline,
+      endline and any external verification. Reporting: reports due to the
+      funder and leadership, with dates. Use only what the description
+      supports; write "To be confirmed" otherwise.
     framework_query: "scope of work deliverables covered"
 
   - id: out_of_scope
@@ -124,11 +131,15 @@ sections:
 
   - id: constraints
     heading: Constraints
-    kind: bullets
-    count: [2, 5]
-    heading_level: 2
-    guidance: Fixed limiting factors - budget ceiling, mandated calendar, infrastructure limits.
-    framework_query: "constraints limitations terms of reference"
+    kind: fields
+    fields: [Budget, Timeline, "Data Protection", Other]
+    guidance: >-
+      Budget: the ceiling and any restrictions. Timeline: fixed start/end
+      dates and phases. Data Protection: privacy requirements for student
+      and beneficiary data - minimum collection, role-based access,
+      anonymised sharing. Other: funding, resource, regulatory or partner
+      constraints.
+    framework_query: "constraints limitations terms of reference data protection"
 
   - id: governance_narrative
     heading: Governance Structure
@@ -138,16 +149,6 @@ sections:
       escalation path, and how it fits into the existing programme/
       organisational hierarchy (national, state, district, school level).
     framework_query: "governance decision rights escalation approval authority"
-
-  - id: change_management
-    heading: Change Management
-    kind: fields
-    fields: [Request, Review, Approval, Documentation]
-    guidance: >-
-      Request: how a change request is raised. Review: who reviews impact on
-      scope/budget/timeline/risk. Approval: who has authority to approve
-      changes. Documentation: where approved changes are logged.
-    framework_query: "change management change request approval process"
 
   - id: project_closure
     heading: Project Closure
@@ -186,8 +187,11 @@ tables:
     guidance: >-
       Real stakeholder ROLES relevant to this project, not invented names -
       write "[Name]" for Name unless the description names someone. Role is
-      their function (e.g. "Project Sponsor", "Government Partner");
-      Interest / Stake is why they care.
+      their function; the template's standard roles are Project Sponsor /
+      Funder, Program Lead / Implementation Owner, Implementation / Delivery
+      Partner, Government / Institutional Partner and Monitoring, Evaluation
+      & Learning Lead - use those where they apply. Interest / Stake is why
+      they care.
     framework_query: "stakeholders roles responsibilities"
 
   - id: governance_table
@@ -213,8 +217,10 @@ tables:
       Mid-term review, Project closure - and this fills in Target Date and
       Owner for each. Produce exactly 5 rows, one per milestone in that
       order, each with "Milestone" set to exactly one of those five phrases.
-      Target Date is relative (e.g. "Month 2") unless the description gives
-      real dates. Owner is role-based unless a name is given.
+      Target Date follows the template's "Month YYYY (Month N)" form when
+      the description gives real dates; otherwise just relative (e.g.
+      "Month 2"). Charter approved is always Month 1. Owner is role-based
+      unless a name is given.
     framework_query: "timeline milestones phases implementation plan"
 
   - id: budget
