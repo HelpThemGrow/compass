@@ -21,16 +21,17 @@ import * as llm from "./llm";
 import * as ingest from "./ingest";
 import { citation, type Chunk } from "./chunking";
 
-const QA_SYSTEM = `You are the knowledge assistant for Vibha, an education non-profit. You answer staff questions using only the Vibha framework documents supplied with each question - policies, standards, SOPs and templates.
+const QA_GROUNDING = `You are the knowledge assistant for Vibha, an education non-profit. You answer staff questions using only the Vibha framework documents supplied with each question - policies, standards, SOPs and templates.
 
 Grounding rules (never break these):
 1. Answer only from the DOCUMENTS provided. Never add requirements, numbers, document names, section numbers or deadlines that are not in them, and never fall back on general knowledge about NGOs, law or grant-making.
 2. If the documents only partly answer the question, answer the part they cover and say plainly what is not covered.
 3. Keep every number, threshold, percentage, time limit and mandatory wording exactly as the document states it - including qualifiers such as "typically", "expected", "where applicable" and "unless". Never harden guidance into an absolute rule, and never add "always"/"never" that the document does not say.
 4. Cite a section number only when that section heading appears in the document you are citing. Otherwise cite the document number alone.
-5. If two documents conflict, say so and cite both.
+5. If two documents conflict, say so and cite both.`;
 
-How to answer:
+/** The original, exhaustive style: every requirement, organised by the document's own sections. */
+const FULL_FORMAT = `How to answer:
 - Be complete. When the question asks what is required, what must be provided, what a process involves, or what something must contain, give the full set from the relevant document, organised the way the document organises it (by its own sections). Do not stop at the first passage that matches.
 - For a focused question about one rule or threshold, lead with the direct answer, then include the conditions, exceptions and definitions that the documents state alongside that same rule.
 - Check every supplied document for rules on the same subject - a governing policy is often supplemented by another (for example, a data protection policy and a safeguarding policy both governing children's data, or a funding policy and a financial policy both governing overhead).
@@ -44,6 +45,81 @@ Format (Markdown):
 - For structured answers, use short "###" headings for each group, bullet points under them, and **bold** for key terms, documents and thresholds.
 - Use a table only when comparing items across the same attributes.
 - Do not add a closing summary that repeats what you already said.`;
+
+/** Default style: the short answer first, with a pointer to where the detail lives. */
+const SHORT_FORMAT = `How to answer - SHORT answer first. Staff skim; they will ask for more if they want it.
+- Open with the direct answer in 2-4 sentences (about 80 words at most). Name the governing document in that first sentence. Keep every number, threshold and qualifier ("typically", "where applicable", "unless") exactly as the document states it - short must never mean harder or softer than the document.
+- If the honest answer is a list (what a partner must provide, what a section must contain), do not reproduce the list. Say how many items there are and name the groups they fall into, in one or two lines or at most 4 bullets.
+- Then one line starting "**Read more:**" that points to where the full detail lives, as "*Document title* > Section heading". Give at most 2 pointers; when several sections of one document apply, name the document once with its main section or the range (e.g. "Sections 1-5"). Use only headings that appear in the supplied document; if there is no heading, give the document title alone.
+- Answer only the question asked. No background, no preamble, no closing summary, nothing repeated.
+- If the documents do not cover it, say so in one sentence and point to the closest document.
+- Cite the source number in square brackets after each claim, like [1] or [2].
+- Use **bold** only for key terms and thresholds. No "###" headings and no tables.`;
+
+/** Sent after the answer; the server strips it from the visible text and turns it into suggestion chips. */
+const FOLLOWUP_MARKER = "<<FOLLOWUPS>>";
+const FOLLOWUP_FORMAT = `Finally, after the answer, put ${FOLLOWUP_MARKER} on a line of its own, then exactly 3 follow-up questions a staff member would naturally ask next. Each is one line starting "- ", under 14 words, answerable from the supplied documents, and different from the question just asked. Do not mention section numbers or document names you are not certain exist. Write nothing after them.`;
+
+export type QaDetail = "short" | "full";
+
+function systemPrompt(detail: QaDetail): string {
+  return `${QA_GROUNDING}\n\n${detail === "full" ? FULL_FORMAT : SHORT_FORMAT}\n\n${FOLLOWUP_FORMAT}`;
+}
+
+/**
+ * Hides the follow-up block from the streamed answer. The marker can arrive
+ * split across chunks, so any tail that could still turn into the marker is
+ * held back until the next chunk settles it.
+ */
+class FollowupFilter {
+  private pending = "";
+  private tail = "";
+  private seen = false;
+
+  push(chunk: string): string {
+    if (this.seen) {
+      this.tail += chunk;
+      return "";
+    }
+    this.pending += chunk;
+    const at = this.pending.indexOf(FOLLOWUP_MARKER);
+    if (at !== -1) {
+      this.seen = true;
+      this.tail = this.pending.slice(at + FOLLOWUP_MARKER.length);
+      const visible = this.pending.slice(0, at).replace(/\s+$/, "");
+      this.pending = "";
+      return visible;
+    }
+    // Hold back the longest suffix that is still a prefix of the marker.
+    let keep = 0;
+    for (let n = Math.min(FOLLOWUP_MARKER.length - 1, this.pending.length); n > 0; n--) {
+      if (FOLLOWUP_MARKER.startsWith(this.pending.slice(-n))) {
+        keep = n;
+        break;
+      }
+    }
+    // Trailing whitespace is held too: the marker sits on its own line, and the
+    // line break before it must not reach the reader.
+    const visible = this.pending.slice(0, this.pending.length - keep).replace(/\s+$/, "");
+    this.pending = this.pending.slice(visible.length);
+    return visible;
+  }
+
+  /** Text still held back when the stream ends without a marker. */
+  flush(): string {
+    const rest = this.seen ? "" : this.pending;
+    this.pending = "";
+    return rest;
+  }
+
+  followups(): string[] {
+    return this.tail
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim())
+      .filter((l) => l.length > 3 && l.length <= 160)
+      .slice(0, 3);
+  }
+}
 
 const MAX_HISTORY_TURNS = 6;
 const CANDIDATE_POOL = 40;
@@ -185,7 +261,8 @@ function assembleContext(allChunks: Chunk[], hits: [Chunk, number][]): { context
 /** Everything needed to ask the model: the chat messages and the sources they cite. */
 export async function buildQaRequest(
   question: string,
-  history: { role: string; content: string }[] = []
+  history: { role: string; content: string }[] = [],
+  detail: QaDetail = "short"
 ): Promise<{ messages: ChatMessage[]; sources: QaSource[] } | null> {
   const store = await ingest.getStore();
   if (!store.length) return null;
@@ -201,7 +278,7 @@ export async function buildQaRequest(
   const hits = await store.search(searchQuery, { topK: CANDIDATE_POOL });
   const { context, sources } = assembleContext(store.chunks, hits);
 
-  const messages: ChatMessage[] = [{ role: "system", content: QA_SYSTEM }];
+  const messages: ChatMessage[] = [{ role: "system", content: systemPrompt(detail) }];
   for (const turn of history.slice(-MAX_HISTORY_TURNS * 2)) {
     if ((turn.role === "user" || turn.role === "assistant") && turn.content) {
       messages.push({ role: turn.role, content: String(turn.content).slice(0, 4000) });
@@ -211,9 +288,13 @@ export async function buildQaRequest(
     role: "user",
     content:
       `## DOCUMENTS\n\n${context}\n\n## QUESTION\n${question}\n\n` +
-      "Answer from the documents above. Be complete: include every requirement, condition and exception that the " +
-      "documents state on this subject, from every document that covers it. Be exact: state nothing a document " +
-      "does not say - no inferred consequences, process links or rules. Cite sources as [n].",
+      (detail === "full"
+        ? "Answer from the documents above. Be complete: include every requirement, condition and exception that the " +
+          "documents state on this subject, from every document that covers it. Be exact: state nothing a document " +
+          "does not say - no inferred consequences, process links or rules. Cite sources as [n]."
+        : "Answer from the documents above in the short format: the direct answer first, then a Read more pointer. " +
+          "Be exact: state nothing a document does not say - no inferred consequences, process links or rules. " +
+          "Cite sources as [n]. End with the follow-up questions block."),
   });
   return { messages, sources };
 }
@@ -221,6 +302,7 @@ export async function buildQaRequest(
 export type QaEvent =
   | { type: "sources"; sources: QaSource[] }
   | { type: "delta"; text: string }
+  | { type: "followups"; items: string[] }
   | { type: "done"; api_calls: number };
 
 /**
@@ -230,9 +312,10 @@ export type QaEvent =
  */
 export async function* answerStream(
   question: string,
-  history: { role: string; content: string }[] = []
+  history: { role: string; content: string }[] = [],
+  detail: QaDetail = "short"
 ): AsyncGenerator<QaEvent> {
-  const request = await buildQaRequest(question, history);
+  const request = await buildQaRequest(question, history, detail);
   if (!request) {
     yield {
       type: "delta",
@@ -255,17 +338,27 @@ export async function* answerStream(
 
   const stats = new llm.CallStats();
   let wroteAnything = false;
+  const filter = new FollowupFilter();
   try {
-    for await (const text of llm.chatStream(request.messages, {
+    for await (const raw of llm.chatStream(request.messages, {
       purpose: "qa",
       temperature: 0.2,
-      maxTokens: 4096,
+      maxTokens: detail === "full" ? 4096 : 2500,
       stats,
       models: [settings.qaModel, settings.qaModelFallback],
     })) {
+      const text = filter.push(raw);
+      if (!text) continue;
       wroteAnything = true;
       yield { type: "delta", text };
     }
+    const rest = filter.flush();
+    if (rest) {
+      wroteAnything = true;
+      yield { type: "delta", text: rest };
+    }
+    const items = filter.followups();
+    if (items.length) yield { type: "followups", items };
   } catch (exc) {
     const message =
       exc instanceof llm.BudgetExhausted || exc instanceof llm.AccessDenied

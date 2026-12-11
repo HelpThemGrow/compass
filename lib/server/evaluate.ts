@@ -469,22 +469,26 @@ ${gapText}
 Criteria scoring 3 or above:
 ${strengthText}
 
-Write feedback for the programme manager who submitted this document.
-- overall_summary: 3-5 sentences, consistent with the ${overall}/100 "${band}" rating above. Say plainly what state the document is in and what would move it up a band. Address the author directly. No praise padding.
-- strengths: up to 4 specific things that are genuinely done well. Empty list if there are none.
-- priority_actions: 3-6 actions, most important first. Each must be concrete enough to act on today, must reference the criterion ids it resolves, and must be phrased as an instruction.
+Write feedback for the programme manager who submitted this document. It is read first and acted on, so it must be SHORT: the detailed findings for every criterion are shown separately, so do not repeat them here.
+- overall_summary: 2-3 sentences, consistent with the ${overall}/100 "${band}" rating above. Say plainly what state the document is in and what would move it up a band. Address the author directly. No praise padding.
+- strengths: up to 3 things genuinely done well, each under 15 words. Empty list if there are none.
+- priority_actions: the 3-5 changes that would move the rating the most, most important first. Do NOT list every gap - choose the few that matter most; the rest stay in the detailed findings. Prefer targeted edits (add, correct or clarify a named section) over anything that amounts to rewriting the document. Each action is one instruction of at most 25 words that names where in the document to make the change, and why_it_matters is at most 20 words. Reference the criterion ids each action resolves.
 - reviewer_note: one sentence to the reviewing committee on what to probe.
 
 Do not invent facts about the project. Work only from the assessment above. Return JSON only.`;
 
   try {
-    return (await llm.chatJson(
+    const out = (await llm.chatJson(
       [
         { role: "system", content: "You write direct, actionable review feedback for non-profit programme staff. No filler, no flattery." },
         { role: "user", content: user },
       ],
       { jsonSchema: SUMMARY_SCHEMA, purpose: "summary", temperature: 0.2, maxTokens: 1800, stats }
     )) as Record<string, unknown>;
+    // The brief must stay brief whatever the model returns.
+    if (Array.isArray(out.priority_actions)) out.priority_actions = out.priority_actions.slice(0, 5);
+    if (Array.isArray(out.strengths)) out.strengths = out.strengths.slice(0, 3);
+    return out;
   } catch (exc) {
     return {
       overall_summary: `Scored ${overall}/100 against ${rubric.name}. The narrative summary could not be generated (${(exc as Error).message ?? exc}), but the per-criterion findings below are complete.`,

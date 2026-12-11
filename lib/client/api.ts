@@ -105,6 +105,17 @@ export interface RubricOption {
   id: string;
   name: string;
   version: string;
+  description?: string;
+}
+
+/** One framework as ranked by /api/suggest-rubric for a given document, best match first. */
+export interface RubricSuggestion {
+  id: string;
+  name: string;
+  version: string;
+  score: number;
+  signals: string[];
+  close_call?: boolean;
 }
 
 export interface Progress {

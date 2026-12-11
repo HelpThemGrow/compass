@@ -58,7 +58,7 @@ export function toMarkdown(ev: any): string {
 
   const actions = summary.priority_actions ?? [];
   if (actions.length) {
-    add("### Priority actions");
+    add("### Fix these first");
     add("");
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     actions.forEach((action: any, i: number) => {
@@ -107,13 +107,22 @@ export function toMarkdown(ev: any): string {
 
   add("---");
   add("");
-  add("## Criterion-by-criterion findings");
+  add("## Detail, section by section");
+  add("");
+  add("Criteria that need work are written out in full; criteria that are met appear as one line.");
   add("");
   for (const dim of ev.dimensions ?? []) {
     add(`### ${dim.name} — ${dim.score}/100`);
     add("");
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     for (const c of dim.criteria ?? ([] as any[])) {
+      const needsWork = c.score < 3 && c.verdict !== "not_applicable";
+      if (!needsWork) {
+        // Done well or not applicable: one line, so the memo stays about what to change.
+        add(`- ✔ **${c.id}** — ${c.verdict === "not_applicable" ? "N/A" : `${c.score}/4`} · ${c.requirement}`);
+        continue;
+      }
+      add("");
       add(
         `**${c.id} — ${c.score}/4 · ${VERDICT_LABEL[c.verdict] ?? c.verdict}** (confidence: ${c.confidence ?? "low"})`
       );

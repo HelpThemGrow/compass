@@ -13,7 +13,9 @@ import {
   stripMd,
   type Criterion,
   type Evaluation,
+  toLogin,
   type Progress,
+  type RubricSuggestion,
   type Tone,
 } from "@/lib/client/api";
 import { useElapsed } from "@/lib/client/use-elapsed";
@@ -103,15 +105,20 @@ function CriterionRow({ c, structural }: { c: Criterion; structural: boolean }) 
         <blockquote className="my-2 rounded-r-md border-l-[3px] bg-muted/40 px-3 py-2 text-[13px] text-muted-foreground">
           <i>The quote cited for this criterion could not be located in the document. This score is unverified — check it by hand.</i>
         </blockquote>
-      ) : c.evidence_quote ? (
-        <blockquote className="my-2 rounded-r-md border-l-[3px] bg-muted/40 px-3 py-2 text-[13px] text-muted-foreground">
-          {c.evidence_quote}
-          {c.evidence_location && <cite className="mt-1 block text-[11px] not-italic">found in: {stripMd(c.evidence_location)}</cite>}
-        </blockquote>
       ) : (
-        <blockquote className="my-2 rounded-r-md border-l-[3px] bg-muted/40 px-3 py-2 text-[13px] text-muted-foreground">
-          <i>No supporting evidence found in the document.</i>
-        </blockquote>
+        <details className="my-1">
+          <summary className="cursor-pointer text-xs text-muted-foreground">Evidence from the document</summary>
+          <blockquote className="my-2 rounded-r-md border-l-[3px] bg-muted/40 px-3 py-2 text-[13px] text-muted-foreground">
+            {c.evidence_quote ? (
+              <>
+                {c.evidence_quote}
+                {c.evidence_location && <cite className="mt-1 block text-[11px] not-italic">found in: {stripMd(c.evidence_location)}</cite>}
+              </>
+            ) : (
+              <i>No supporting evidence found in the document.</i>
+            )}
+          </blockquote>
+        </details>
       )}
       {c.gap && (
         <div className="my-1 text-[13px]">
@@ -137,14 +144,13 @@ function Result({ r, onReassess }: { r: Evaluation; onReassess: () => void }) {
   const structural = isStructuralOnly(r);
   const dims = React.useMemo(() => r.dimensions || [], [r.dimensions]);
 
-  const defaults = React.useMemo(
-    () => dims.map((d) => d.criteria.filter((c) => c.score < 3 && c.verdict !== "not_applicable").length > 0 && !structural),
-    [dims, structural]
-  );
-  const [open, setOpen] = React.useState<boolean[]>(defaults);
-  React.useEffect(() => setOpen(defaults), [defaults]);
+  // The short version is at the top; every section of detail starts closed so the page stays scannable.
+  const closed = React.useMemo(() => dims.map(() => false), [dims]);
+  const [open, setOpen] = React.useState<boolean[]>(closed);
+  React.useEffect(() => setOpen(closed), [closed]);
   const allOpen = open.length > 0 && open.every(Boolean);
-  const [onlyIssues, setOnlyIssues] = React.useState(false);
+  const [onlyIssues, setOnlyIssues] = React.useState(!structural);
+  const [structuralOpen, setStructuralOpen] = React.useState(false);
   const needsWork = (c: Criterion) => c.score < 3 && c.verdict !== "not_applicable";
   const copySummary = async () => {
     const lines = [
@@ -231,23 +237,24 @@ function Result({ r, onReassess }: { r: Evaluation; onReassess: () => void }) {
 
       {s.overall_summary && (
         <Card className="gap-3 p-4">
-          <h2 className="m-0 text-base font-semibold">Summary</h2>
-          <p className="mb-0 text-muted-foreground">{s.overall_summary}</p>
-          {(s.strengths || []).length > 0 && (
-            <>
-              <h3 className="mt-1 text-sm font-semibold">What is working</h3>
-              <ul className="m-0 list-disc space-y-1 pl-5">
-                {s.strengths!.map((x) => (
-                  <li key={x}>{x}</li>
-                ))}
-              </ul>
-            </>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="m-0 text-base font-semibold">At a glance</h2>
+            <span className="text-xs text-muted-foreground">The short version. Section-by-section detail follows below.</span>
+          </div>
+          <p className="mb-0">{s.overall_summary}</p>
+          {(det.missing_sections || []).length > 0 && (
+            <Notice tone="destructive">
+              <b>
+                {det.missing_sections!.length} required section{det.missing_sections!.length === 1 ? "" : "s"} missing:
+              </b>{" "}
+              {det.missing_sections!.join(", ")}
+            </Notice>
           )}
           {(s.priority_actions || []).length > 0 && (
             <>
-              <h3 className="mt-1 text-sm font-semibold">Do these first</h3>
+              <h3 className="mt-1 text-sm font-semibold">Fix these first</h3>
               <ol className="m-0 grid list-none gap-2 p-0">
-                {s.priority_actions!.map((a, i) => (
+                {s.priority_actions!.slice(0, 5).map((a, i) => (
                   <li key={i} className="flex gap-3 rounded-md border bg-muted/40 px-3 py-2 text-[13px]">
                     <span className="tabular mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground">
                       {i + 1}
@@ -268,6 +275,11 @@ function Result({ r, onReassess }: { r: Evaluation; onReassess: () => void }) {
                 ))}
               </ol>
             </>
+          )}
+          {(s.strengths || []).length > 0 && (
+            <p className="mb-0 text-[13px] text-muted-foreground">
+              <b className="font-medium text-foreground">Working well:</b> {s.strengths!.slice(0, 3).join(" · ")}
+            </p>
           )}
           {s.reviewer_note && (
             <Notice tone="info">
@@ -300,46 +312,10 @@ function Result({ r, onReassess }: { r: Evaluation; onReassess: () => void }) {
         </Card>
       )}
 
-      <Card className="gap-3 p-4">
-        <h2 className="m-0 text-base font-semibold">Structural checks</h2>
-        <p className="mb-0 text-xs text-muted-foreground">Run by parsing the document. No model involved, so these results are identical every time.</p>
-        {(det.missing_sections || []).length > 0 && (
-          <Notice tone="destructive">
-            <b>Missing required sections:</b> {det.missing_sections!.join(", ")}
-          </Notice>
-        )}
-        {failures.length > 0 ? (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Severity</TableHead>
-                <TableHead>Check</TableHead>
-                <TableHead>Finding</TableHead>
-                <TableHead>Fix</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {failures.map((f, i) => (
-                <TableRow key={i}>
-                  <TableCell className="h-auto py-2 align-top">
-                    <Badge variant={severityTone(f.severity)}>{f.severity}</Badge>
-                  </TableCell>
-                  <TableCell className="h-auto py-2 align-top whitespace-normal">{f.title}</TableCell>
-                  <TableCell className="h-auto py-2 align-top whitespace-normal">{f.detail}</TableCell>
-                  <TableCell className="h-auto py-2 align-top whitespace-normal">{f.remedy}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        ) : (
-          <p className="mb-0 text-muted-foreground">All structural checks passed.</p>
-        )}
-      </Card>
-
       {dims.length > 0 && (
         <Card className="gap-3 p-4">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="m-0 text-base font-semibold">Criterion-by-criterion findings</h2>
+            <h2 className="m-0 text-base font-semibold">Detail, section by section</h2>
             <div className="flex items-center gap-2">
               {!structural && (
                 <div role="group" aria-label="Filter criteria" className="flex rounded-md border p-0.5">
@@ -402,6 +378,43 @@ function Result({ r, onReassess }: { r: Evaluation; onReassess: () => void }) {
           })}
         </Card>
       )}
+
+      <Card className="gap-3 p-4">
+        <Section
+          title="Structural checks"
+          open={structuralOpen}
+          onToggle={setStructuralOpen}
+          aside={failures.length ? <Badge variant="destructive">{failures.length} to address</Badge> : <Badge variant="success">all passed</Badge>}
+        >
+          <p className="mb-2 text-xs text-muted-foreground">Run by parsing the document. No model involved, so these results are identical every time.</p>
+          {failures.length > 0 ? (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Severity</TableHead>
+                  <TableHead>Check</TableHead>
+                  <TableHead>Finding</TableHead>
+                  <TableHead>Fix</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {failures.map((f, i) => (
+                  <TableRow key={i}>
+                    <TableCell className="h-auto py-2 align-top">
+                      <Badge variant={severityTone(f.severity)}>{f.severity}</Badge>
+                    </TableCell>
+                    <TableCell className="h-auto py-2 align-top whitespace-normal">{f.title}</TableCell>
+                    <TableCell className="h-auto py-2 align-top whitespace-normal">{f.detail}</TableCell>
+                    <TableCell className="h-auto py-2 align-top whitespace-normal">{f.remedy}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
+            <p className="mb-0 text-muted-foreground">All structural checks passed.</p>
+          )}
+        </Section>
+      </Card>
     </div>
   );
 }
@@ -417,6 +430,9 @@ export function VerifyTab({ result, onResult }: { result: Evaluation | null; onR
   const [evidence, setEvidence] = React.useState("2");
   const [skipLlm, setSkipLlm] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+  const [detecting, setDetecting] = React.useState(false);
+  // Set when the framework was detected automatically and the user has yet to confirm it.
+  const [confirm, setConfirm] = React.useState<{ suggestions: RubricSuggestion[]; selected: string } | null>(null);
   const [progress, setProgress] = React.useState<Progress | null>(null);
   const [completed, setCompleted] = React.useState<string[]>([]);
   const abort = React.useRef<AbortController | null>(null);
@@ -466,11 +482,44 @@ export function VerifyTab({ result, onResult }: { result: Evaluation | null; onR
       return;
     }
     setFile(f);
+    setConfirm(null);
     setError(null);
   }
 
-  async function run() {
+  /** Detect the framework first and ask the user to confirm it; an explicit choice in the dropdown skips this. */
+  async function startReview() {
+    if (!file || busy || detecting) return;
+    if (rubricId !== "auto") {
+      run(rubricId);
+      return;
+    }
+    setDetecting(true);
+    setError(null);
+    setConfirm(null);
+    onResult(null);
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const res = await fetch("/api/suggest-rubric", { method: "POST", body });
+      if (res.status === 401) {
+        toLogin();
+        return;
+      }
+      const data = (await res.json().catch(() => null)) as { suggestions?: RubricSuggestion[]; detail?: string } | null;
+      if (!res.ok) throw new Error(data?.detail || `${res.status} ${res.statusText}`);
+      const suggestions = data?.suggestions ?? [];
+      if (!suggestions.length) throw new Error("No frameworks are defined. Add a YAML file under content/rubrics/.");
+      setConfirm({ suggestions, selected: suggestions[0].id });
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setDetecting(false);
+    }
+  }
+
+  async function run(chosenRubric: string) {
     if (!file || busy) return;
+    setConfirm(null);
     const ctrl = new AbortController();
     abort.current = ctrl;
     setBusy(true);
@@ -481,7 +530,7 @@ export function VerifyTab({ result, onResult }: { result: Evaluation | null; onR
 
     const body = new FormData();
     body.append("file", file);
-    body.append("rubric_id", rubricId);
+    body.append("rubric_id", chosenRubric);
     body.append("skip_llm", skipLlm ? "true" : "false");
     body.append("evidence_per_criterion", evidence);
     try {
@@ -550,7 +599,16 @@ export function VerifyTab({ result, onResult }: { result: Evaluation | null; onR
           {file && (
             <div className="mt-1 flex items-center gap-2 rounded-md border bg-card px-2 py-1 font-medium text-primary" onClick={(e) => e.stopPropagation()}>
               {file.name} · {(file.size / 1024).toFixed(0)} KB
-              <Button variant="ghost" size="icon-xs" aria-label="Remove file" disabled={busy} onClick={() => setFile(null)}>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Remove file"
+                disabled={busy}
+                onClick={() => {
+                  setFile(null);
+                  setConfirm(null);
+                }}
+              >
                 <XIcon className="stroke-[1.5]" />
               </Button>
             </div>
@@ -561,7 +619,7 @@ export function VerifyTab({ result, onResult }: { result: Evaluation | null; onR
           <div className="grid min-w-52 gap-1.5">
             <Label htmlFor="rubric">Assess against</Label>
             <NativeSelect id="rubric" ref={rubricSelect} value={rubricId} onChange={(e) => setRubricId(e.target.value)}>
-              <option value="auto">Detect automatically</option>
+              <option value="auto">Detect automatically, then I confirm</option>
               {rubrics.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.name} (v{r.version})
@@ -581,10 +639,70 @@ export function VerifyTab({ result, onResult }: { result: Evaluation | null; onR
             <input type="checkbox" className="size-4 accent-primary" checked={skipLlm} onChange={(e) => setSkipLlm(e.target.checked)} />
             Structural checks only (no model calls)
           </label>
-          <Button onClick={run} disabled={!file || busy}>
-            <PlayIcon className="stroke-[1.5]" /> Run review
+          <Button onClick={startReview} disabled={!file || busy || detecting || !!confirm}>
+            <PlayIcon className="stroke-[1.5]" /> {detecting ? "Detecting framework…" : rubricId === "auto" ? "Choose framework" : "Run review"}
           </Button>
         </div>
+
+        {confirm && !busy && (
+          <div className="grid gap-3 rounded-md border bg-muted/30 p-3" role="group" aria-labelledby="confirm-title">
+            <div>
+              <h2 id="confirm-title" className="m-0 text-base font-semibold">
+                Confirm the framework before the review starts
+              </h2>
+              <p className="mt-1 mb-0 text-[13px] text-muted-foreground">
+                Compass suggests <b className="text-foreground">{confirm.suggestions[0].name}</b> for <b className="text-foreground">{file?.name}</b>, but it can get
+                this wrong. The framework decides what the document is checked for, so pick the one that matches what you are asking for.
+              </p>
+            </div>
+            {confirm.suggestions[0].close_call && (
+              <Notice>
+                <b>This was a close call</b> between {confirm.suggestions[0].name} and {confirm.suggestions[1]?.name}. Please check it carefully.
+              </Notice>
+            )}
+            <div className="grid gap-2">
+              {confirm.suggestions.map((sg, i) => {
+                const detail = rubrics.find((r) => r.id === sg.id)?.description;
+                const checked = confirm.selected === sg.id;
+                return (
+                  <label
+                    key={sg.id}
+                    className={cn(
+                      "flex cursor-pointer items-start gap-3 rounded-md border bg-card px-3 py-2 text-[13px] has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50",
+                      checked && "border-primary bg-primary/5"
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name="framework"
+                      className="mt-1 size-4 accent-primary"
+                      checked={checked}
+                      onChange={() => setConfirm({ ...confirm, selected: sg.id })}
+                    />
+                    <span className="grid gap-0.5">
+                      <span className="flex flex-wrap items-center gap-2 font-medium">
+                        {sg.name} <span className="text-xs font-normal text-muted-foreground">v{sg.version}</span>
+                        {i === 0 && <Badge variant="info">Suggested</Badge>}
+                      </span>
+                      {detail && <span className="line-clamp-3 text-xs text-muted-foreground">{detail.replace(/\s+/g, " ")}</span>}
+                      {sg.signals.length > 0 && i < 2 && (
+                        <span className="text-xs text-muted-foreground">Matched on: {sg.signals.slice(0, 4).join(", ")}</span>
+                      )}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => run(confirm.selected)}>
+                <PlayIcon className="stroke-[1.5]" /> Run review against {confirm.suggestions.find((x) => x.id === confirm.selected)?.name}
+              </Button>
+              <Button variant="ghost" onClick={() => setConfirm(null)}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        )}
 
         {busy && (
           <JobProgress
@@ -609,6 +727,7 @@ export function VerifyTab({ result, onResult }: { result: Evaluation | null; onR
         )}
         {result && (
           <Result
+            key={result.id}
             r={result}
             onReassess={() => {
               rubricSelect.current?.focus();

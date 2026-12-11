@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CheckIcon, CopyIcon, MessageCircleQuestionIcon, RefreshCwIcon, SendIcon, SquareIcon, Trash2Icon } from "lucide-react";
+import { CheckIcon, CopyIcon, ListIcon, MessageCircleQuestionIcon, RefreshCwIcon, SendIcon, SquareIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 
 import { isAbort, toLogin, stripMd } from "@/lib/client/api";
@@ -25,7 +25,8 @@ interface Source {
 }
 type Msg =
   | { id: number; role: "user"; text: string }
-  | { id: number; role: "bot"; question: string; label?: string; answer: string; sources: Source[]; finished: boolean; stopped?: boolean; error?: string };
+  | { id: number; role: "bot"; question: string; detail: Detail; label?: string; answer: string; sources: Source[]; followups?: string[]; finished: boolean; stopped?: boolean; error?: string };
+type Detail = "short" | "full";
 
 const SUGGESTIONS = [
   "What must a partner provide for due diligence?",
@@ -49,7 +50,7 @@ export function AskTab() {
   const box = React.useRef<HTMLTextAreaElement>(null);
   const [copied, setCopied] = React.useState<number | null>(null);
 
-  async function ask(text: string) {
+  async function ask(text: string, detail: Detail = "short") {
     const q = text.trim();
     if (!q || busy) return;
     setQuestion("");
@@ -65,7 +66,7 @@ export function AskTab() {
     setMessages((ms) => [
       ...ms,
       { id: nextId.current++, role: "user", text: q },
-      { id, role: "bot", question: q, label: "Finding the relevant policies…", answer: "", sources: [], finished: false },
+      { id, role: "bot", question: q, detail, label: "Finding the relevant policies…", answer: "", sources: [], finished: false },
     ]);
     requestAnimationFrame(() => el && (el.scrollTop = el.scrollHeight));
 
@@ -73,12 +74,13 @@ export function AskTab() {
     const nearBottom = () => !el || el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     let answer = "";
     let sources: Source[] = [];
+    let followups: string[] = [];
     let finished: { credits_remaining?: number } | null = null;
     let queued = false;
     const render = () => {
       queued = false;
       const follow = nearBottom();
-      patch({ label: undefined, answer, sources, finished: !!finished });
+      patch({ label: undefined, answer, sources, followups, finished: !!finished });
       if (follow) requestAnimationFrame(() => el && (el.scrollTop = el.scrollHeight));
     };
 
@@ -86,7 +88,7 @@ export function AskTab() {
       const res = await fetch("/api/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: q, history: history.current.slice(-8) }),
+        body: JSON.stringify({ question: q, history: history.current.slice(-8), detail }),
         signal: ctrl.signal,
       });
       if (res.status === 401) {
@@ -106,7 +108,7 @@ export function AskTab() {
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffered = "";
-      const handle = (event: { type: string; sources?: Source[]; text?: string; message?: string; credits_remaining?: number }) => {
+      const handle = (event: { type: string; sources?: Source[]; items?: string[]; text?: string; message?: string; credits_remaining?: number }) => {
         if (event.type === "sources") {
           sources = event.sources || [];
           if (!answer) {
@@ -118,6 +120,8 @@ export function AskTab() {
             queued = true;
             requestAnimationFrame(render);
           }
+        } else if (event.type === "followups") {
+          followups = event.items || [];
         } else if (event.type === "done") {
           finished = event;
         } else if (event.type === "error") {
@@ -238,11 +242,28 @@ export function AskTab() {
                             {copied === m.id ? "Copied" : "Copy"}
                           </Button>
                         )}
+                        {m.id === lastBotId && m.answer && m.detail === "short" && (
+                          <Button variant="ghost" size="xs" disabled={busy} onClick={() => ask(m.question, "full")}>
+                            <ListIcon className="stroke-[1.5]" /> Full detail
+                          </Button>
+                        )}
                         {m.id === lastBotId && (
-                          <Button variant="ghost" size="xs" disabled={busy} onClick={() => ask(m.question)}>
+                          <Button variant="ghost" size="xs" disabled={busy} onClick={() => ask(m.question, m.detail)}>
                             <RefreshCwIcon className="stroke-[1.5]" /> Ask again
                           </Button>
                         )}
+                      </div>
+                    )}
+                    {m.finished && m.id === lastBotId && !!m.followups?.length && (
+                      <div className="mt-2 flex flex-col items-start gap-1.5 border-t pt-2">
+                        <span className="text-xs text-muted-foreground">You could also ask</span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {m.followups.map((f) => (
+                            <Button key={f} variant="outline" size="xs" className="h-auto whitespace-normal py-1 text-left" disabled={busy} onClick={() => ask(f)}>
+                              {f}
+                            </Button>
+                          ))}
+                        </div>
                       </div>
                     )}
                     {m.finished && m.sources.length > 0 && (

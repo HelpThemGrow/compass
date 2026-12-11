@@ -28,7 +28,8 @@ export async function POST(req: Request) {
 
   const started = Date.now();
   const encoder = new TextEncoder();
-  const events = qa.answerStream(question, history);
+  const detail = payload.detail === "full" ? "full" : "short";
+  const events = qa.answerStream(question, history, detail);
 
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {

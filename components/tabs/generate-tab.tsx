@@ -45,7 +45,6 @@ interface HistoryRow {
 const MIN = 20;
 const MAX = 8000;
 const DRAFT_KEY = "compass-generate-description";
-
 const EXAMPLES = [
   {
     label: "Foundational literacy",
@@ -424,11 +423,17 @@ export function GenerateTab({ active }: { active: boolean }) {
               {(result.warnings || []).map((w) => (
                 <Notice key={w}>{w}</Notice>
               ))}
-              <Notice tone="info">
-                This is a first draft, grounded in the framework where it could be — review it, fill in anything marked &quot;To be determined&quot; or
-                &quot;Pending&quot;, and have it checked by the Programme Committee before relying on it. If you download the Word file, right-click the
-                Table of Contents and choose &quot;Update Field&quot; to refresh the page numbers.
+              <Notice role="note" className="grid gap-1 py-2.5">
+                <strong className="text-sm">Draft only — this is not the final document.</strong>
+                <span>
+                  Compass wrote this automatically from your description and the framework, so it can contain mistakes, gaps and assumptions. You are
+                  responsible for preparing the final version: check every fact, figure and date, replace anything marked &quot;To be determined&quot; or
+                  &quot;Pending&quot;, and get it reviewed and approved (for example by the Programme Committee) before it is shared or relied on.
+                </span>
               </Notice>
+              <p className="mb-0 text-xs text-muted-foreground">
+                Word file tip: right-click the Table of Contents and choose &quot;Update Field&quot; to refresh the page numbers.
+              </p>
             </Card>
 
             <div className="grid items-start gap-3 lg:grid-cols-[200px_1fr]">
